@@ -17,9 +17,18 @@
   <p class="subtitle">Реальная доходность облигации — без иллюзий</p>
 </header>
 
+<nav class="tabs" role="tablist" aria-label="Разделы">
+  <button id="tab-calc" class="tab is-active" type="button" role="tab" aria-selected="true" aria-controls="view-calc">Калькулятор</button>
+  <button id="tab-rank" class="tab" type="button" role="tab" aria-selected="false" aria-controls="view-rank">Рейтинг</button>
+</nav>
+
 <main>
+<section id="view-calc" class="view" role="tabpanel" aria-labelledby="tab-calc">
   <form id="search-form" class="search-form" autocomplete="off">
-    <input id="search-input" type="text" inputmode="text" placeholder="ISIN, тикер или название (напр. RU000A106R95)" required />
+    <div class="search-field">
+      <input id="search-input" type="text" inputmode="text" placeholder="ISIN, тикер или название (напр. RU000A106R95)" required />
+      <button id="search-clear" type="button" class="clear-btn hidden" aria-label="Очистить поле" title="Очистить">×</button>
+    </div>
     <button type="submit">Найти</button>
   </form>
   <p id="search-status" class="status" role="status"></p>
@@ -27,6 +36,7 @@
   <ul id="search-results" class="results-list hidden"></ul>
 
   <section id="bond-panel" class="bond-panel hidden">
+    <button id="back-to-rank" type="button" class="back-link hidden">← Назад к рейтингу</button>
     <div class="bond-header">
       <h2 id="bond-name">—</h2>
       <p id="bond-meta" class="meta"></p>
@@ -59,6 +69,11 @@
         <input id="input-commission" type="number" step="0.01" inputmode="decimal" value="0" />
       </label>
     </div>
+
+    <p class="quotes-line">
+      <span id="calc-quote-time"></span>
+      <button id="calc-refresh" type="button" class="link-btn">обновить цену</button>
+    </p>
 
     <section class="result-card">
       <div class="result-primary">
@@ -97,10 +112,112 @@
       </table>
     </details>
   </section>
+</section>
+
+<section id="view-rank" class="view hidden" role="tabpanel" aria-labelledby="tab-rank">
+  <details id="filters" class="filters" open>
+    <summary>
+      <span>Фильтры</span>
+      <span id="filters-summary" class="filters-summary"></span>
+    </summary>
+
+    <div class="filters-body">
+      <div class="filters-grid">
+        <label>
+          Доходность от, % годовых
+          <input id="f-yield" type="number" step="0.5" inputmode="decimal" value="14" />
+        </label>
+        <label>
+          Погашение не позже
+          <select id="f-days">
+            <option value="91">3 месяцев</option>
+            <option value="182">6 месяцев</option>
+            <option value="273">9 месяцев</option>
+            <option value="365" selected>1 года</option>
+            <option value="730">2 лет</option>
+          </select>
+        </label>
+        <label>
+          Цена не ниже, % от номинала
+          <input id="f-price" type="number" step="1" inputmode="decimal" value="80" />
+        </label>
+        <label>
+          Ликвидность
+          <select id="f-liq">
+            <option value="traded" selected>Были сделки</option>
+            <option value="active">Активные (от 10 сделок)</option>
+            <option value="any">Любая</option>
+          </select>
+        </label>
+      </div>
+
+      <fieldset class="chips">
+        <legend>Тип купона</legend>
+        <label class="chip"><input type="checkbox" name="coupon-type" value="fixed" checked /><span>Постоянный</span></label>
+        <label class="chip"><input type="checkbox" name="coupon-type" value="amort" checked /><span>С амортизацией</span></label>
+        <label class="chip"><input type="checkbox" name="coupon-type" value="floater" /><span>Плавающий</span></label>
+        <label class="chip"><input type="checkbox" name="coupon-type" value="unknown" /><span>Фикс, не объявлен</span></label>
+      </fieldset>
+
+      <fieldset class="chips">
+        <legend>Уровень листинга</legend>
+        <label class="chip"><input type="checkbox" name="list-level" value="1" checked /><span>1 — надёжные</span></label>
+        <label class="chip"><input type="checkbox" name="list-level" value="2" checked /><span>2</span></label>
+        <label class="chip"><input type="checkbox" name="list-level" value="3" checked /><span>3 — ВДО</span></label>
+      </fieldset>
+
+      <label class="switch">
+        <input id="f-nonqual" type="checkbox" checked />
+        <span>Только доступные неквалифицированным инвесторам</span>
+      </label>
+      <label class="switch">
+        <input id="f-rub" type="checkbox" checked />
+        <span>Только рублёвые</span>
+      </label>
+      <label class="switch">
+        <input id="f-techdef" type="checkbox" checked />
+        <span>Прятать эмитентов с техническим дефолтом в прошлом</span>
+      </label>
+
+      <p class="filters-hint">Цена сильно ниже номинала на коротком сроке — это не подарок, а цена риска: рынок закладывает, что эмитент не расплатится. Порог 80% отсекает такие выпуски.</p>
+
+      <div class="filters-actions">
+        <button id="f-apply" type="button">Показать</button>
+        <button id="f-reset" type="button" class="ghost">Сбросить</button>
+      </div>
+    </div>
+  </details>
+
+  <div class="rank-toolbar">
+    <p id="rank-status" class="status" role="status"></p>
+    <label class="sort-field">
+      <select id="rank-sort">
+        <option value="yield">Сначала доходные</option>
+        <option value="days">Сначала короткие</option>
+        <option value="price">Сначала дешёвые</option>
+        <option value="coupon">Сначала крупный купон</option>
+      </select>
+    </label>
+  </div>
+
+  <div id="rank-progress" class="progress hidden" role="progressbar" aria-label="Точный расчёт доходности">
+    <div id="rank-progress-bar" class="progress-bar"></div>
+  </div>
+
+  <p class="quotes-line">
+    <span id="rank-quote-time"></span>
+    <button id="rank-refresh" type="button" class="link-btn">обновить цены</button>
+  </p>
+
+  <p id="rank-dropped" class="dropped-note hidden"></p>
+
+  <ul id="rank-list" class="rank-list"></ul>
+  <p id="rank-empty" class="empty hidden"></p>
+</section>
 </main>
 
 <footer>
-  <p>Источник данных — MOEX ISS API. Простая доходность = (получено / уплачено − 1) × 365 / дней. НКД считается по графику купонов на дату покупки, не по «сегодня».</p>
+  <p>Источник данных — MOEX ISS API. Простая доходность = (получено / уплачено − 1) × 365 / дней. НКД считается по графику купонов на дату покупки, не по «сегодня». В рейтинге доходность считается от цены последней сделки без учёта комиссии брокера и налогов; это не инвестиционная рекомендация.</p>
 </footer>
 
 <script type="module" src="./js/app.js"></script>

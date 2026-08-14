@@ -1,4 +1,5 @@
 import { searchBonds, fetchBondSecurity, fetchBondization } from './moex.js';
+import { initRank } from './rank.js';
 import {
   computeAccruedInterest,
   buildCashflows,
@@ -11,6 +12,7 @@ const $ = (id) => document.getElementById(id);
 
 const searchForm = $('search-form');
 const searchInput = $('search-input');
+const searchClear = $('search-clear');
 const searchStatus = $('search-status');
 const searchResults = $('search-results');
 const bondPanel = $('bond-panel');
@@ -34,6 +36,8 @@ const resultProfit = $('result-profit');
 const resultCost = $('result-cost');
 const resultReceived = $('result-received');
 const cashflowBody = $('cashflow-body');
+const calcQuoteTime = $('calc-quote-time');
+const calcRefresh = $('calc-refresh');
 
 const fmtMoney = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const fmtPct = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -55,6 +59,29 @@ function setStatus(msg, isError = false) {
   searchStatus.textContent = msg;
   searchStatus.classList.toggle('error', isError);
 }
+
+function toggleClearButton() {
+  searchClear.classList.toggle('hidden', searchInput.value === '');
+}
+
+function clearSearch() {
+  searchInput.value = '';
+  toggleClearButton();
+  searchResults.classList.add('hidden');
+  searchResults.innerHTML = '';
+  setStatus('');
+  searchInput.focus();
+}
+
+searchInput.addEventListener('input', toggleClearButton);
+searchClear.addEventListener('click', clearSearch);
+searchInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && searchInput.value !== '') {
+    e.preventDefault();
+    clearSearch();
+  }
+});
+toggleClearButton();
 
 searchForm.addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -153,11 +180,32 @@ function renderBondHeader() {
 
 function bestDefaultPrice() {
   const { security, marketdata } = state;
-  const candidates = [marketdata.LAST, marketdata.WAPRICE, marketdata.PREVWAPRICE, security.PREVPRICE, security.PREVLEGALCLOSEPRICE];
-  for (const c of candidates) {
-    if (c !== null && c !== undefined && Number(c) > 0) return Number(c);
+  // PREVWAPRICE приходит в блоке securities, а не marketdata: у бумаги без сделок
+  // сегодня это единственная цена, и без неё расчёт остаётся пустым.
+  const candidates = [
+    [marketdata.LAST, 'последняя сделка', true],
+    [marketdata.WAPRICE, 'средневзвешенная сегодня', true],
+    [security.PREVWAPRICE, 'средневзвешенная прошлой сессии', false],
+    [security.PREVPRICE, 'закрытие прошлой сессии', false],
+    [security.PREVLEGALCLOSEPRICE, 'закрытие прошлой сессии', false],
+  ];
+  for (const [value, source, isToday] of candidates) {
+    if (value !== null && value !== undefined && Number(value) > 0) {
+      // Время сделок имеет смысл показывать только у сегодняшней цены: рядом
+      // с ценой прошлой сессии сегодняшний UPDATETIME вводил бы в заблуждение.
+      return { price: Number(value), source, time: isToday ? marketdata.UPDATETIME || null : null };
+    }
   }
   return null;
+}
+
+function renderQuoteNote(picked) {
+  if (!picked) {
+    calcQuoteTime.textContent = 'Цена не пришла с биржи — введите вручную';
+    return;
+  }
+  const at = picked.time ? ` на ${picked.time.slice(0, 5)}` : '';
+  calcQuoteTime.textContent = `Цена: ${picked.source}${at}`;
 }
 
 function defaultPurchaseDate() {
@@ -168,12 +216,37 @@ function defaultPurchaseDate() {
 }
 
 function populateDefaultInputs() {
-  const price = bestDefaultPrice();
+  const picked = bestDefaultPrice();
   inputDate.value = defaultPurchaseDate();
   inputDate.max = state.security.MATDATE;
-  inputPrice.value = price !== null ? price : '';
+  inputPrice.value = picked ? picked.price : '';
   inputCommission.value = inputCommission.value || 0;
+  renderQuoteNote(picked);
   recomputeNkdDefault();
+}
+
+/**
+ * Цена подставляется один раз при открытии бумаги и за время работы устаревает,
+ * поэтому её можно перезапросить, не перезагружая весь график выплат.
+ */
+async function refreshCalcPrice() {
+  if (!state) return;
+  const secid = state.security.SECID;
+  const previous = calcQuoteTime.textContent;
+  calcQuoteTime.textContent = 'Запрашиваю цену…';
+  try {
+    const fresh = await fetchBondSecurity(secid);
+    if (!fresh) throw new Error('бумага не найдена');
+    state.security = fresh.security;
+    state.marketdata = fresh.marketdata;
+    const picked = bestDefaultPrice();
+    if (picked) inputPrice.value = picked.price;
+    renderQuoteNote(picked);
+    recompute();
+  } catch (err) {
+    calcQuoteTime.textContent = previous;
+    setStatus(`Не удалось обновить цену: ${err.message}`, true);
+  }
 }
 
 function recomputeNkdDefault() {
@@ -300,6 +373,43 @@ inputHorizon.addEventListener('change', () => { toggleOfferPriceField(); recompu
 [inputPrice, inputNkd, inputOfferPrice, inputCommission].forEach((el) =>
   el.addEventListener('input', recompute)
 );
+calcRefresh.addEventListener('click', refreshCalcPrice);
+
+const backToRank = $('back-to-rank');
+const tabCalc = $('tab-calc');
+const tabRank = $('tab-rank');
+const viewCalc = $('view-calc');
+const viewRank = $('view-rank');
+
+function showView(name) {
+  const isRank = name === 'rank';
+  viewCalc.classList.toggle('hidden', isRank);
+  viewRank.classList.toggle('hidden', !isRank);
+  tabCalc.classList.toggle('is-active', !isRank);
+  tabRank.classList.toggle('is-active', isRank);
+  tabCalc.setAttribute('aria-selected', String(!isRank));
+  tabRank.setAttribute('aria-selected', String(isRank));
+  if (isRank) rank.activate();
+}
+
+const rank = initRank({
+  onOpenBond: (secid) => {
+    showView('calc');
+    searchInput.value = secid;
+    toggleClearButton();
+    backToRank.classList.remove('hidden');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+    loadBond(secid);
+  },
+});
+
+tabCalc.addEventListener('click', () => showView('calc'));
+tabRank.addEventListener('click', () => showView('rank'));
+backToRank.addEventListener('click', () => showView('rank'));
+
+// Возврат в рейтинг предлагаем только тем, кто оттуда и пришёл: при обычном
+// поиске по названию эта кнопка вела бы неизвестно куда.
+searchForm.addEventListener('submit', () => backToRank.classList.add('hidden'));
 
 if ('serviceWorker' in navigator) {
   window.addEventListener('load', () => {

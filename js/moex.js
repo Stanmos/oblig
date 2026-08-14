@@ -41,6 +41,50 @@ export async function fetchBondSecurity(secid) {
   return { security, marketdata };
 }
 
+/**
+ * Весь торгуемый рынок облигаций одним запросом. `marketprice_board=1` оставляет
+ * по одной строке на бумагу — с основного режима торгов, а не по каждой доске.
+ */
+export async function fetchBondUniverse() {
+  const url = `${ISS_BASE}/engines/stock/markets/bonds/securities.json?iss.meta=off&iss.only=securities,marketdata&marketprice_board=1`;
+  const json = await fetchJson(url);
+  const marketdata = new Map();
+  for (const r of blockToObjects(json.marketdata)) {
+    marketdata.set(`${r.SECID}|${r.BOARDID}`, r);
+  }
+  return blockToObjects(json.securities).map((s) => ({
+    ...s,
+    md: marketdata.get(`${s.SECID}|${s.BOARDID}`) || {},
+  }));
+}
+
+/**
+ * Только котировки, без описаний выпусков и с обрезанными колонками: 0,2 МБ против
+ * 3 МБ полного списка. Этого хватает, чтобы пересчитать доходности по свежим ценам.
+ */
+export async function fetchBondMarketdata() {
+  const columns = 'SECID,BOARDID,LAST,WAPRICE,NUMTRADES,VALTODAY,UPDATETIME';
+  const url = `${ISS_BASE}/engines/stock/markets/bonds/securities.json?iss.meta=off&iss.only=marketdata&marketprice_board=1&marketdata.columns=${columns}`;
+  const json = await fetchJson(url);
+  const byKey = new Map();
+  for (const r of blockToObjects(json.marketdata)) {
+    byKey.set(`${r.SECID}|${r.BOARDID}`, r);
+  }
+  return byKey;
+}
+
+/**
+ * Карточка выпуска: здесь живут флаги, которых нет в списке рынка —
+ * доступность для неквалифицированных инвесторов, дефолт, тип эмитента.
+ */
+export async function fetchSecurityDescription(secid) {
+  const url = `${ISS_BASE}/securities/${encodeURIComponent(secid)}.json?iss.meta=off&iss.only=description`;
+  const json = await fetchJson(url);
+  const out = {};
+  for (const row of blockToObjects(json.description)) out[row.name] = row.value;
+  return out;
+}
+
 export async function fetchBondization(secid) {
   const url = `${ISS_BASE}/securities/${encodeURIComponent(secid)}/bondization.json?iss.meta=off&limit=unlimited`;
   const json = await fetchJson(url);

@@ -1,4 +1,4 @@
-const CACHE = 'oblig-shell-v1';
+const CACHE = 'oblig-shell-v5';
 const SHELL_FILES = [
   './',
   './index.html',
@@ -7,6 +7,8 @@ const SHELL_FILES = [
   './js/app.js',
   './js/moex.js',
   './js/calc.js',
+  './js/screener.js',
+  './js/rank.js',
   './icons/icon-192.png',
   './icons/icon-512.png',
 ];
